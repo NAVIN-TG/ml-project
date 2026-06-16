@@ -1,0 +1,58 @@
+#VoicebotnUI with gradio
+import os
+import gradio as gr
+
+from brain_of_the_doctor import encode_image, analyze_image_with_query
+from voice_of_the_patient import record_audio, transcribe_with_groq
+from voice_of_the_doctor import text_to_speech_with_gtts, text_to_speech_with_elevenlabs
+
+system_prompt="""You have to act as a professional doctor, i knnow you are not but this is for learning  pupose. 
+what is in thee image?. Do you find anything wrong with it medically? If you make a differential, suggest some remedies for them. Don't add any numbers or special characters in your response. Your response shouuld be in one long paragraph. Also always answer as if you are answering to a real person. Don't say 'In the image I see' but say 'With what I see, I thin you have...' 
+Don't respond as an AI model in markdown,  your answer should mimic that of  an actual doctor not an AI bot, keep your answer concise (max 2 sentences). No preamble, start your answer right away  please"""
+
+def process_inputs(audio_filepath, image_filepath):
+    if not audio_filepath and not image_filepath:
+        return "No audio input provided", "Please upload a medical image and record/upload a voice question.", None
+
+    if audio_filepath:
+        try:
+            speech_to_text_output = transcribe_with_groq(GROQ_API_KEY=os.environ.get("GROQ_API_KEY"), audio_filepath=audio_filepath, stt_model="whisper-large-v3")
+        except Exception as e:
+            speech_to_text_output = f"Error transcribing audio: {str(e)}"
+    else:
+        speech_to_text_output = "No audio input provided"
+
+    # Handle the image input
+    if image_filepath:
+        try:
+            query_text = system_prompt + "\n\nUser Question/Transcription: " + speech_to_text_output
+            doctor_response = analyze_image_with_query(query=query_text, encoded_image=encode_image(image_filepath), model="meta-llama/llama-4-scout-17b-16e-instruct")
+        except Exception as e:
+            doctor_response = f"Error analyzing image: {str(e)}"
+    else:
+        doctor_response = "No image provided for me to analyse"
+
+    try:
+        voice_of_doctor = text_to_speech_with_gtts(input_text=doctor_response, output_filepath="final.mp3", autoplay=False)
+    except Exception as e:
+        print(f"Error in text-to-speech conversion: {e}")
+        voice_of_doctor = None
+
+    return speech_to_text_output, doctor_response, voice_of_doctor
+
+#create the interface
+iface = gr.Interface(
+    fn=process_inputs,
+    inputs=[
+        gr.Audio(sources=["microphone"], type="filepath"),
+        gr.Image(type="filepath")
+    ],
+    outputs=[
+        gr.Textbox(label="Speech to Text"),
+        gr.Textbox(label="Doctor's Response"),
+        gr.Audio(label="Doctor Voice")
+    ],
+    title="VoiceSight AI - Medical Assistant"
+    #description="Upload an image and interact via voive input and audio response."
+)
+iface.launch(debug=True, share=False)
